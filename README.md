@@ -133,3 +133,7 @@ erDiagram
 ## 測試
 
 `node test.js`
+
+## 介面設計
+
+版面和元件參考 [Awesome DESIGN.md](https://github.com/VoltAgent/awesome-design-md) 收錄的 Airtable 風格分析：左側分組選單、白底細格線、科目用淡色標籤、不用陰影。主色改成淡天空藍，沒有使用 Airtable 的商標、圖片或文字。顏色都定義在 `style.css` 開頭的 `:root` 和「科目標籤」。

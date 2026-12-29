@@ -80,7 +80,7 @@ function roster() {
   const seat = q(`${SEATS} JOIN lessons l ON l.id=x.lesson_id WHERE l.date BETWEEN ? AND ? ORDER BY x.rowid`, [from, to]);
   const sh = q("SELECT h.*, t.short, t.name FROM shifts h JOIN teachers t ON t.id=h.teacher_id WHERE t.status='在職' AND h.date BETWEEN ? AND ? ORDER BY t.id, h.start_time", [from, to]);
   const du = q('SELECT d.*, t.short, t.name FROM duties d JOIN teachers t ON t.id=d.teacher_id WHERE d.date BETWEEN ? AND ? ORDER BY t.id', [from, to]);
-  const kid = s => s ? `<span${s.status === '請假' ? ' class="off" title="請假"' : ''}>${esc(s.name)}</span><i>${gradeNo(s.grade)}${esc(s.sub)}</i>` : '<span class="free">空位</span><i></i>';
+  const kid = s => s ? `<span${s.status === '請假' ? ' class="off" title="請假"' : ''}>${esc(s.name)}</span><i class="${subTone(s.subject_id)}">${gradeNo(s.grade)}${esc(s.sub)}</i>` : '<span class="free">空位</span><i></i>';
   const cell = (d, code) => {
     const start = PERIODS[code][0], at = x => x.date === d && x.start_time === start, busy = new Set([...ls, ...du].filter(at).map(x => x.teacher_id));
     const idle = sh.filter(x => at(x) && !busy.has(x.teacher_id));
@@ -93,7 +93,7 @@ function roster() {
   const row = (a, f, b) => a + days.slice(0, 5).map(f).join('') + b + days.slice(5).map(f).join('');
   return `<div class="bar"><h2>${nice(from)}到${nice(to)}班表</h2>${weekStep()}<button data-act="add-duty">排行政班</button><button class="dl" data-act="print">列印班表</button></div>
     <div class="sheet" tabindex="0" role="region" aria-label="每週班表"><div class="roster">${row('<div class="head"></div>', head, '<div class="head"></div>')}${row('<div class="time">可排<br>時段</div>', avail, '<div class="time">可排<br>時段</div>')}${DAY_CODES.weekday.map((c, i) => { const w = DAY_CODES.weekend[i]; return time(c) + days.slice(0, 5).map(d => cell(d, c)).join('') + time(w) + days.slice(5).map(d => cell(d, w)).join(''); }).join('')}</div></div>
-    <p class="mute key"><span class="k"></span>兩位學生　<span class="k half"></span>還可以再排 1 人　<span class="k duty"></span>行政班　數字是年級，例如「8數」是國二數學。點任一列可以修改。</p>`;
+    <p class="mute key"><span class="k half"></span>空位，還可以再排 1 人　<span class="k duty"></span>行政班　${q('SELECT id,name FROM subjects ORDER BY id').map(s => subTag(s.name)).join(' ')}　數字是年級，例如「8數」是國二數學。點任一列可以修改。</p>`;
 }
 const periodOptions = Object.entries(PERIODS).map(([c, p]) => [c, `${c} ${p.join('–')}${DAY_CODES.weekday.includes(c) ? DAY_CODES.weekend.includes(c) ? '' : '（平日）' : '（假日）'}`]);
 const seats = b => `${b.available} 堂${b.booked ? ` <span class="mute">（另排 ${b.booked}）</span>` : ''}`;
@@ -107,7 +107,7 @@ const views = {
   home() {
     const n = one(db, `SELECT (SELECT COUNT(*) FROM students WHERE status='在學') s, (SELECT COUNT(*) FROM requests r JOIN students s ON s.id=r.student_id WHERE r.status='待安排' AND s.status='在學') r, (SELECT COUNT(*) FROM changes WHERE status='待核准') c`), a = alerts();
     const low = q(`SELECT s.id,s.name,s.guardian_phone,b.remaining,b.available FROM balances b JOIN students s ON s.id=b.student_id WHERE s.status='在學' AND b.available<=2 ORDER BY b.available, b.remaining, s.name LIMIT 10`);
-    return `<p class="sum">在學 <b>${n.s}</b> 人<a href="#schedule">待排選科 <b>${n.r}</b> 筆</a><a href="#changes">待核准異動 <b>${n.c}</b> 筆</a><a href="#alerts">待補課 <b>${a.back.length}</b> 筆</a><a href="#alerts">連續缺課 <b>${a.streak.length}</b> 人</a><a href="#alerts">逾期欠費 <b>${a.late.length}</b> 筆</a></p>` + roster() + `
+    return `<p class="sum"><a href="#students">在學 <b>${n.s}</b> 人</a><a href="#schedule">待排選科 <b>${n.r}</b> 筆</a><a href="#changes">待核准異動 <b>${n.c}</b> 筆</a><a href="#alerts">待補課 <b>${a.back.length}</b> 筆</a><a href="#alerts">連續缺課 <b>${a.streak.length}</b> 人</a><a href="#alerts">逾期欠費 <b>${a.late.length}</b> 筆</a></p>` + roster() + `
       <h3>堂數快用完，可以提醒續報</h3>${table(['姓名', '還沒上', '可再排', '家長電話'], low.map(b => [person(b), `${b.remaining} 堂`, `${b.available} 堂`, esc(b.guardian_phone)]), '沒有堂數快用完的學生。')}`;
   },
   // ---- 每天要處理的例外 ----
@@ -115,7 +115,7 @@ const views = {
     const a = alerts(), t = today(), last = new Map(q('SELECT student_id, MAX(date) d FROM contacts GROUP BY 1').map(x => [x.student_id, x.d])), call = id => `<button class="link" data-act="contact" data-id="${esc(id)}">記錄聯繫</button>`, seen = id => last.get(id) || '尚未聯繫';
     const cases = q("SELECT c.*, s.name FROM contacts c JOIN students s ON s.id=c.student_id WHERE c.status='跟進中' ORDER BY c.date");
     return `<h2>今天要處理的事</h2><p class="sum"><a href="#alerts" data-jump="a1">待補課 <b>${a.back.length}</b> 筆</a><a href="#alerts" data-jump="a2">連續缺課 <b>${a.streak.length}</b> 人</a><a href="#alerts" data-jump="a3">逾期應收 <b>${money(a.late.reduce((n, b) => n + b.overdue, 0))}</b></a><a href="#alerts" data-jump="a4">近 30 天攔截衝堂 <b>${a.clash.length}</b> 次</a></p>
-      <h3 id="a1">待補課（缺課超過 ${RULES.makeupDays} 天還沒排，標成紅色）</h3>${table(['學生', '缺課', '科目', '原因', '已過', '操作'], a.back.map(m => { const d = daysUTC(t) - daysUTC(m.date); return [person({ id: m.student_id, name: m.name }), `${dayName(m.date, m.start_time)}`, esc(m.subject), m.reason, `<span class="${d > RULES.makeupDays ? 'red' : ''}">${d} 天</span>`,
+      <h3 id="a1">待補課（缺課超過 ${RULES.makeupDays} 天還沒排，標成紅色）</h3>${table(['學生', '缺課', '科目', '原因', '已過', '操作'], a.back.map(m => { const d = daysUTC(t) - daysUTC(m.date); return [person({ id: m.student_id, name: m.name }), `${dayName(m.date, m.start_time)}`, subTag(m.subject), m.reason, `<span class="${d > RULES.makeupDays ? 'red' : ''}">${d} 天</span>`,
         `${m.wait ? '<a href="#changes">異動單待核准</a> ' : `<button class="main" data-act="makeup" data-id="${m.id}">排補課</button> `}<button class="link" data-act="waive" data-id="${m.id}">不補課</button>`]; }), '沒有待補課。')}
       <h3 id="a2">連續缺課 ${RULES.streak} 次以上</h3>${table(['學生', '連續缺課', '近四週出席率', '家長電話', '最近聯繫', '操作'], a.streak.map(s => [person(s), `<span class="red">${s.streak} 次</span>`, `${s.rate ?? '—'}%`, `${esc(s.guardian)} ${esc(s.guardian_phone)}`, seen(s.id), call(s.id)]), '沒有連續缺課的學生。')}
       <h3 id="a3">逾期應收帳款</h3>${table(['學生', '應收淨額', '已收', '逾期金額', '家長電話', '最近聯繫', '操作'], a.late.map(b => [person({ id: b.student_id, name: b.name }), money(b.net), money(b.received), `<span class="red">${money(b.overdue)}</span>`, `${esc(b.guardian)} ${esc(b.guardian_phone)}`, seen(b.student_id), `<button class="main" data-act="receive" data-id="${b.id}">收款</button> ${call(b.student_id)}`]), '沒有逾期帳款。')}
@@ -140,12 +140,12 @@ const views = {
     return `<div class="bar"><h2>${esc(s.name)}</h2><span class="mute">${esc(s.id)}，${esc(s.school)} ${esc(s.grade)}，${s.status}</span><button data-act="edit-student" data-id="${esc(s.id)}">編輯資料</button><button data-act="contact" data-id="${esc(s.id)}">記錄聯繫</button><a href="#students">回學生名單</a></div>
       ${r ? `<p class="risk ${level(r.level)}"><b>${r.level}</b>${r.flags.length ? esc(r.flags.join('；')) : '出席、補課和繳費都正常'}</p>` : ''}
       <p>${esc(s.guardian)}（${esc(s.relation || '家長')}）${esc(s.guardian_phone)}</p>
-      <div class="two"><section><h3>修課紀錄</h3>${table(['科目', '已上', '還沒上'], sub.map(x => [esc(x.name), `${x.done} 堂`, `${x.n - x.done} 堂`]), '還沒有排課。')}<p>可再排 ${s.available} 堂</p></section>
+      <div class="two"><section><h3>修課紀錄</h3>${table(['科目', '已上', '還沒上'], sub.map(x => [subTag(x.name), `${x.done} 堂`, `${x.n - x.done} 堂`]), '還沒有排課。')}<p>可再排 ${s.available} 堂</p></section>
       <section><h3>近四週出缺勤</h3>${table(['出席', '遲到', '請假', '缺席', '出席率'], [[n('出席'), n('遲到'), n('請假'), n('缺席'), r?.rate == null ? '—' : r.rate + '%']])}</section></div>
       <h3>缺課與補課</h3>${makeupTable(s.id, true)}
       <h3>帳務</h3>${billTable(bs)}
       <h3>親師聯繫</h3>${table(['日期', '方式', '內容', '狀態'], q('SELECT * FROM contacts WHERE student_id=? ORDER BY date DESC, id DESC', [s.id]).map(c => [c.date, esc(c.way), esc(c.content), c.status === '跟進中' ? `跟進中 <button class="link" data-act="close-case" data-id="${c.id}">結案</button>` : c.status]), '還沒有聯繫紀錄。')}
-      <h3>上課紀錄</h3>${table(['日期', '時段', '老師', '科目', '狀態'], ls.slice(0, 40).map(l => [`${l.date} ${DAYS[weekday(l.date)]}`, `${codeAt(l.start_time)} ${l.start_time}`, esc(l.teacher), esc(l.subject), l.status + (l.makeup_id ? '（補課）' : '')]), '還沒有上課紀錄。')}`;
+      <h3>上課紀錄</h3>${table(['日期', '時段', '老師', '科目', '狀態'], ls.slice(0, 40).map(l => [`${l.date} ${DAYS[weekday(l.date)]}`, `${codeAt(l.start_time)} ${l.start_time}`, esc(l.teacher), subTag(l.subject), l.status + (l.makeup_id ? '（補課）' : '')]), '還沒有上課紀錄。')}`;
   },
   // ---- 主管決策 ----
   kpi() {
@@ -173,7 +173,7 @@ const views = {
     const ts = q(`SELECT t.*, (SELECT GROUP_CONCAT(name,'、') FROM (SELECT s.name FROM teacher_subjects x JOIN subjects s ON s.id=x.subject_id WHERE x.teacher_id=t.id ORDER BY s.id)) can,
       (SELECT COUNT(*) FROM lessons WHERE teacher_id=t.id AND date BETWEEN ? AND ?) n FROM teachers t ORDER BY t.status DESC, t.id`, [addDays(today(), -((weekday(today()) + 6) % 7)), addDays(today(), 6 - (weekday(today()) + 6) % 7)]);
     return `<div class="bar"><h2>老師</h2><button class="main" data-act="edit-teacher">新增老師</button></div>` +
-      table(['姓名', '班表簡稱', '可教科目', '電話', '本週', '狀態', '備註', '操作'], ts.map(t => [`<b>${esc(t.name)}</b>`, esc(t.short), esc(t.can || '尚未設定'), esc(t.phone), `${t.n} 堂`, t.status, esc(t.note), `<button class="link" data-act="edit-teacher" data-id="${t.id}">編輯</button>`]), '還沒有老師，請按「新增老師」。') +
+      table(['姓名', '班表簡稱', '可教科目', '電話', '本週', '狀態', '備註', '操作'], ts.map(t => [`<b>${esc(t.name)}</b>`, esc(t.short), subTag(t.can) || '尚未設定', esc(t.phone), `${t.n} 堂`, t.status, esc(t.note), `<button class="link" data-act="edit-teacher" data-id="${t.id}">編輯</button>`]), '還沒有老師，請按「新增老師」。') +
       `<h3>科目</h3><div class="bar">${q('SELECT * FROM subjects ORDER BY id').map(s => `<button data-act="edit-subject" data-id="${s.id}">${esc(s.name)}</button>`).join('')}<button class="link" data-act="edit-subject">新增科目</button></div><h3>教室或座位區</h3><p class="mute">數字是同一時段可以容納幾位老師，排課時會檢查有沒有額滿。</p><div class="bar">${q('SELECT * FROM rooms ORDER BY rowid').map(r => `<button data-act="edit-room" data-id="${esc(r.name)}">${esc(r.name)}：${r.capacity}</button>`).join('')}<button class="link" data-act="edit-room">新增教室</button></div>`;
   },
   // ---- 值班表：老師每週可以值班的時段 ----
@@ -229,7 +229,7 @@ const views = {
   schedule() {
     const rs = q(`${REQUESTS} WHERE r.status='待安排' AND s.status='在學' ORDER BY r.created, r.id`);
     return `<div class="requests"><div class="bar"><h2>待安排的選科</h2><span class="mute">營業 ${HOURS}</span><button data-act="add-request">替學生選科</button></div>` +
-      table(['學生', '科目', '堂數', '可上課時段', '備註', '可用堂數', '操作'], rs.map(r => [`<b>${esc(r.name)}</b> ${esc(r.grade)}`, esc(r.subject), want(r), esc(r.slots || '未填'), esc(r.note), r.available > 0 ? `${r.available} 堂` : `<span class="red">${r.available} 堂</span>`,
+      table(['學生', '科目', '堂數', '可上課時段', '備註', '可用堂數', '操作'], rs.map(r => [`<b>${esc(r.name)}</b> ${esc(r.grade)}`, subTag(r.subject), want(r), esc(r.slots || '未填'), esc(r.note), r.available > 0 ? `${r.available} 堂` : `<span class="red">${r.available} 堂</span>`,
         `<button class="main" data-act="arrange" data-id="${r.id}">排課</button> <button class="link" data-act="drop-request" data-id="${r.id}">取消</button>`]), '目前沒有待安排的選科。') + `</div><div class="gap"></div>${roster()}`;
   },
   attendance() {
@@ -240,7 +240,7 @@ const views = {
     return `<div class="bar"><h2>點名</h2>${last ? `<button data-act="go-date" data-id="${last}">前一個上課日</button>` : ''}<input id="a-date" type="date" aria-label="上課日期" value="${ui.date}">${next ? `<button data-act="go-date" data-id="${next}">後一個上課日</button>` : ''}
       <button class="main" data-act="all-present"${list.some(s => s.status === '已排') ? '' : ' disabled'}>未點的全部出席</button></div>
       <p class="mute">${DAYS[weekday(ui.date)]}，${list.length} 個座位，已點 ${list.filter(s => s.status !== '已排').length} 個。出席、遲到、缺席扣 1 堂，請假不扣。請假和缺席會自動列入待補課；補課簽到後，原本的缺課會改成「已補課」。</p>` +
-      table(['時間', '老師', '科目', '學生', '還沒上', '出缺席'], list.map(s => [`<b>${codeAt(s.start_time)}</b> ${s.start_time}–${s.end_time}`, esc(s.teacher), esc(s.subject), `<b>${esc(s.name)}</b> ${esc(s.grade)}${s.makeup_id ? '（補課）' : ''}`, `${s.remaining} 堂`, `<span class="seg" role="radiogroup" aria-label="${esc(s.name)}出缺席">${['出席', '遲到', '請假', '缺席'].map(v =>
+      table(['時間', '老師', '科目', '學生', '還沒上', '出缺席'], list.map(s => [`<b>${codeAt(s.start_time)}</b> ${s.start_time}–${s.end_time}`, esc(s.teacher), subTag(s.subject), `<b>${esc(s.name)}</b> ${esc(s.grade)}${s.makeup_id ? '（補課）' : ''}`, `${s.remaining} 堂`, `<span class="seg" role="radiogroup" aria-label="${esc(s.name)}出缺席">${['出席', '遲到', '請假', '缺席'].map(v =>
         `<label><input type="radio" name="r-${s.id}-${esc(s.sid)}" data-lesson="${s.id}" data-roll="${esc(s.sid)}" value="${v}"${v === '缺席' ? ' class="bad"' : ''}${s.status === v ? ' checked' : ''}><span>${v}</span></label>`).join('')}</span>`]), '這天沒有課。');
   },
   payments() {
@@ -262,13 +262,13 @@ const views = {
       <label class="mute">展示用，選一位學員自動填入<select id="demo">${options([['', '請選擇'], ...q("SELECT id,name FROM students WHERE status='在學' ORDER BY name").map(x => [x.id, `${x.name} ${x.id}`])])}</select></label></form>`;
     const rs = q(`${REQUESTS} WHERE r.student_id=? ORDER BY r.id DESC`, [s.id]), t = today();
     const ls = q(`SELECT l.*, t.name teacher, sb.name subject, me.status FROM lesson_students me JOIN lessons l ON l.id=me.lesson_id JOIN teachers t ON t.id=l.teacher_id JOIN subjects sb ON sb.id=me.subject_id WHERE me.student_id=? ORDER BY l.date, l.start_time`, [s.id]);
-    const rows = list => list.map(l => [`${l.date} ${DAYS[weekday(l.date)]}`, `${l.start_time}–${l.end_time}`, esc(l.subject), `${esc(l.teacher)}老師`, esc(l.room), l.status]);
+    const rows = list => list.map(l => [`${l.date} ${DAYS[weekday(l.date)]}`, `${l.start_time}–${l.end_time}`, subTag(l.subject), `${esc(l.teacher)}老師`, esc(l.room), l.status]);
     const heads = ['日期', '時間', '科目', '老師', '座位區', '狀態'], owe = billList(db, t, s.id).filter(b => b.due), free = canRequest(s);
     return `<div class="bar"><h2>${esc(s.name)}，你好</h2><span class="mute">${esc(s.id)}</span><button data-act="logout">登出</button></div>
       <ul class="nums"><li><b>${Math.max(0, free)}</b>堂可以選科</li><li><b>${s.booked}</b>堂已排、還沒上</li><li><b>${s.used}</b>堂已上</li></ul>
       ${owe.map(p => `<p class="red">${p.lessons} 堂的帳單還有 ${money(p.due)} 未繳，下次期限 ${p.next}。${p.overdue ? '已經逾期，請盡快繳費。' : ''}繳費後會依比例開放堂數。</p>`).join('')}
       <div class="bar left"><button class="main" data-act="pick"${free > 0 && s.status === '在學' ? '' : ' disabled'}>選擇科目</button><button data-act="buy-self"${s.status === '在學' ? '' : ' disabled'}>購買堂數</button>${free > 0 ? '' : '<span class="mute">堂數都已選完，請先購買堂數。</span>'}</div>
-      <h3>我的選科</h3>${table(['科目', '堂數', '可上課時段', '狀態', '操作'], rs.map(r => [`<b>${esc(r.subject)}</b>`, want(r), esc(r.slots || '未填'), r.status, r.status === '待安排' && !r.done ? `<button class="link" data-act="drop-request" data-id="${r.id}">取消</button>` : '']), '還沒有選科。按「選擇科目」開始。')}
+      <h3>我的選科</h3>${table(['科目', '堂數', '可上課時段', '狀態', '操作'], rs.map(r => [subTag(r.subject), want(r), esc(r.slots || '未填'), r.status, r.status === '待安排' && !r.done ? `<button class="link" data-act="drop-request" data-id="${r.id}">取消</button>` : '']), '還沒有選科。按「選擇科目」開始。')}
       <h3>接下來的課</h3>${table(heads, rows(ls.filter(l => l.date >= t)), '還沒有排課。選科後由補習班安排時間。')}
       <h3>缺課與補課</h3>${makeupTable(s.id)}
       <h3>上過的課</h3>${table(heads, rows(ls.filter(l => l.date < t).reverse()), '還沒有上課紀錄。')}`;
@@ -287,6 +287,8 @@ function studentList() {
     `${esc(s.guardian)} <span class="nw">${esc(s.guardian_phone)}</span>`, esc(s.enroll_date), esc(s.status), `<button class="link" data-act="edit-student" data-id="${esc(s.id)}">編輯</button>`]), '找不到符合的學生。請換關鍵字或狀態。');
 }
 // ---- 共用的小元件 ----
+const subTone = id => `s${(id - 1) % 6}`; // 科目的標籤顏色
+const subTag = names => String(names || '').split('、').filter(Boolean).map(n => `<span class="sub ${subTone(one(db, 'SELECT id FROM subjects WHERE name=?', [n])?.id || 1)}">${esc(n)}</span>`).join(' ');
 const person = s => `<button class="link name" data-act="profile" data-id="${esc(s.id)}">${esc(s.name)}</button>`;
 const level = l => ({ 正常: 'ok', 觀察: 'watch', 高風險: 'high' })[l], riskTag = l => `<span class="tag ${level(l)}">${l}</span>`;
 const pct = ([a, b]) => b ? (100 * a / b).toFixed(1) + '%' : '—';
@@ -299,7 +301,7 @@ function alerts() {
 }
 function makeupTable(sid, admin) {
   return table(['缺課', '科目', '原因', '狀態', '補課時間', ...(admin ? ['操作'] : [])], q(`SELECT m.*, sb.name subject, (SELECT l.date || ' ' || l.start_time || ' ' || t.name || '老師' FROM lesson_students y JOIN lessons l ON l.id=y.lesson_id JOIN teachers t ON t.id=l.teacher_id WHERE y.makeup_id=m.id ORDER BY l.date DESC LIMIT 1) at
-    FROM makeup_list m JOIN subjects sb ON sb.id=m.subject_id WHERE m.student_id=? ORDER BY m.date DESC`, [sid]).map(m => [`${m.date} ${codeAt(m.start_time) || ''}`, esc(m.subject), m.reason, m.status === '待補課' ? '<span class="red">待補課</span>' : m.status, esc(m.waived || m.at),
+    FROM makeup_list m JOIN subjects sb ON sb.id=m.subject_id WHERE m.student_id=? ORDER BY m.date DESC`, [sid]).map(m => [`${m.date} ${codeAt(m.start_time) || ''}`, subTag(m.subject), m.reason, m.status === '待補課' ? '<span class="red">待補課</span>' : m.status, esc(m.waived || m.at),
       ...(admin ? [m.status === '待補課' ? `<button class="link" data-act="makeup" data-id="${m.id}">排補課</button><button class="link" data-act="waive" data-id="${m.id}">不補課</button>` : ''] : [])]), '沒有缺課紀錄。');
 }
 const monthStep = m => `<span class="step"><button data-act="salary-month" data-id="-1">上個月</button><b>${m.slice(0, 4)}年${+m.slice(5)}月</b><button data-act="salary-month" data-id="1"${m >= today().slice(0, 7) ? ' disabled' : ''}>下個月</button></span>`;
@@ -333,7 +335,7 @@ function render() {
   if (!ui.admin && v !== 'portal' && v !== 'teacher') v = 'login'; // 管理端頁面都要先登入
   document.body.classList.toggle('admin', !!ui.admin);
   const tab = v === 'profile' ? 'students' : v;
-  for (const a of $('#nav').children) a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  for (const a of $('#nav').querySelectorAll('a')) a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   document.body.classList.toggle('portal', v === 'portal' || v === 'teacher');
   const x = $('.sheet')?.scrollLeft; // 重畫後留在原本的捲動位置
   $('#end').textContent = v === 'portal' ? '學員端' : v === 'teacher' ? '講師端' : '';
