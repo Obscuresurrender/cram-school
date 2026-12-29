@@ -62,7 +62,7 @@ const table = (heads, rows, empty) => rows.length
 const options = (list, sel) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(sel) ? ' selected' : ''}>${esc(t)}</option>`).join('');
 const same = list => list.map(v => [v, v]);
 const subjectOptions = sel => options(q('SELECT id,name FROM subjects ORDER BY id').map(s => [s.id, s.name]), sel);
-const ui = { search: '', status: '在學', date: null, week: 0, pay: 'open', sid: null, tid: null, admin: null, day: null, salary: null, pid: null, from: null, to: null, sql: "SELECT s.id AS 學號, s.name AS 姓名, b.bought AS 購買, b.used AS 已上, b.booked AS 已排, b.available AS 可再排\nFROM balances b JOIN students s ON s.id = b.student_id\nORDER BY b.available;" };
+const ui = { search: '', page: 1, status: '在學', date: null, week: 0, pay: 'open', sid: null, tid: null, admin: null, day: null, salary: null, pid: null, from: null, to: null, sql: "SELECT s.id AS 學號, s.name AS 姓名, b.bought AS 購買, b.used AS 已上, b.booked AS 已排, b.available AS 可再排\nFROM balances b JOIN students s ON s.id = b.student_id\nORDER BY b.available;" };
 try { ui.sid = sessionStorage.getItem('sid'); ui.tid = +sessionStorage.getItem('tid') || null; ui.admin = sessionStorage.getItem('admin'); ui.pid = sessionStorage.getItem('pid'); } catch {}
 const now = () => { const d = new Date(); return { date: ymd(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` }; };
 const hours = m => `${Math.floor(m / 60)} 小時 ${m % 60} 分`;
@@ -278,13 +278,17 @@ const views = {
 function canRequest(s) {
   return s.available - (one(db, `SELECT SUM(MAX(0, r.lessons - (SELECT COUNT(*) FROM lesson_students WHERE request_id=r.id))) n FROM requests r WHERE r.student_id=? AND r.status='待安排'`, [s.id]).n || 0);
 }
+const PER_PAGE = 15; // 學生名單一頁幾位
 function studentList() {
   const k = `%${ui.search.trim().replace(/[\\%_]/g, '\\$&')}%`;
   const rk = risks(db, today()), list = q(`SELECT s.*, b.* FROM students s JOIN balances b ON b.student_id=s.id
     WHERE (?1='' OR status=?1) AND (id LIKE ?2 ESCAPE '\\' OR name LIKE ?2 ESCAPE '\\' OR school LIKE ?2 ESCAPE '\\' OR phone LIKE ?2 ESCAPE '\\' OR guardian_phone LIKE ?2 ESCAPE '\\')
     ORDER BY enroll_date DESC, id`, [ui.status, k]);
-  return `<p class="mute">${list.length} 位學生</p>` + table(['學號', '姓名', '風險', '學校年級', '可用堂數', '家長', '入會日期', '狀態', '操作'], list.map(s => [`<b>${esc(s.id)}</b>`, person(s), rk.has(s.id) ? `<span title="${esc(rk.get(s.id).flags.join('；'))}">${riskTag(rk.get(s.id).level)}</span>` : '', `${esc(s.school)} ${esc(s.grade)}`, seats(s),
-    `${esc(s.guardian)} <span class="nw">${esc(s.guardian_phone)}</span>`, esc(s.enroll_date), esc(s.status), `<button class="link" data-act="edit-student" data-id="${esc(s.id)}">編輯</button>`]), '找不到符合的學生。請換關鍵字或狀態。');
+  const last = Math.max(1, Math.ceil(list.length / PER_PAGE)), at = ui.page = Math.min(ui.page, last), first = (at - 1) * PER_PAGE;
+  const go = (n, text, off) => `<button data-act="page" data-id="${n}"${off ? ' disabled' : ''}>${text}</button>`;
+  const pages = last < 2 ? '' : `<nav class="pages" aria-label="學生名單分頁">${go(at - 1, '上一頁', at === 1)}${Array.from({ length: last }, (_, i) => `<button class="n" data-act="page" data-id="${i + 1}" aria-label="第 ${i + 1} 頁"${i + 1 === at ? ' aria-current="page"' : ''}>${i + 1}</button>`).join('')}${go(at + 1, '下一頁', at === last)}</nav>`;
+  return `<p class="mute">${list.length} 位學生${last > 1 ? `，這頁是第 ${first + 1} 到 ${Math.min(first + PER_PAGE, list.length)} 位` : ''}</p>` + table(['學號', '姓名', '風險', '學校年級', '可用堂數', '家長', '入會日期', '狀態', '操作'], list.slice(first, first + PER_PAGE).map(s => [`<b>${esc(s.id)}</b>`, person(s), rk.has(s.id) ? `<span title="${esc(rk.get(s.id).flags.join('；'))}">${riskTag(rk.get(s.id).level)}</span>` : '', `${esc(s.school)} ${esc(s.grade)}`, seats(s),
+    `${esc(s.guardian)} <span class="nw">${esc(s.guardian_phone)}</span>`, esc(s.enroll_date), esc(s.status), `<button class="link" data-act="edit-student" data-id="${esc(s.id)}">編輯</button>`]), '找不到符合的學生。請換關鍵字或狀態。') + pages;
 }
 // ---- 共用的小元件 ----
 const subTone = id => `s${(id - 1) % 6}`; // 科目的標籤顏色
@@ -711,13 +715,14 @@ const acts = {
   close: () => fixing && pending.length > 1 ? showImport() : $('#dlg').close(), fix: i => fixDraft(+i), drafts: () => showImport(),
   week: n => { ui.week = +n ? ui.week + +n : 0; render(); },
   'go-date': d => { ui.date = d; render(); },
-  'edit-student': editStudent, 'edit-teacher': editTeacher, 'edit-subject': editSubject, 'edit-lesson': editLesson,
+  'edit-student': id => editStudent(id), 'edit-teacher': editTeacher, 'edit-subject': editSubject, 'edit-lesson': editLesson,
   password: passwordForm,
   alogout: () => { ui.admin = null; try { sessionStorage.removeItem('admin'); } catch {} render(); },
   'print-form': printForm, punch, 'edit-punch': punchForm,
   tick: (_, b) => { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); b.classList.remove('maybe'); },
   'clock-day': n => { ui.day = addDays(ui.day, +n); render(); },
   'salary-month': n => { const d = new Date(+ui.salary.slice(0, 4), +ui.salary.slice(5) - 1 + +n, 1); ui.salary = ymd(d).slice(0, 7); render(); },
+  page: n => { ui.page = +n; $('#list').innerHTML = studentList(); $('#list').scrollIntoView(); $('.pages [aria-current]')?.focus({ preventScroll: true }); },
   'pay-detail': payDetail, 'pay-self': () => payDetail(ui.tid), rate: rateForm,
   'del-punch': id => confirmDelete('刪除這筆打卡？', '刪除後無法復原。', () => db.run('DELETE FROM punches WHERE id=?', [id])),
   tlogout: () => { ui.tid = null; try { sessionStorage.removeItem('tid'); } catch {} render(); },
@@ -759,10 +764,10 @@ const acts = {
 };
 $('#dlg').addEventListener('close', () => { fixing = false; });
 document.addEventListener('click', e => { const j = e.target.closest('[data-jump]'); if (j) { e.preventDefault(); return $('#' + j.dataset.jump).scrollIntoView(); } const b = e.target.closest('[data-act]'); if (b) acts[b.dataset.act](b.dataset.id, b); });
-document.addEventListener('input', e => { if (e.target.id === 'search') { ui.search = e.target.value; $('#list').innerHTML = studentList(); } });
+document.addEventListener('input', e => { if (e.target.id === 'search') { ui.search = e.target.value; ui.page = 1; $('#list').innerHTML = studentList(); } });
 document.addEventListener('change', async e => {
   const t = e.target, file = t.files?.[0];
-  if (t.id === 'status') { ui.status = t.value; $('#list').innerHTML = studentList(); }
+  if (t.id === 'status') { ui.status = t.value; ui.page = 1; $('#list').innerHTML = studentList(); }
   else if (t.id === 'k-from' || t.id === 'k-to') { if (t.value) ui[t.id.slice(2)] = t.value; if (ui.from > ui.to) [ui.from, ui.to] = [ui.to, ui.from]; render(); }
   else if (t.id === 'c-date') { if (t.value) ui.day = t.value; render(); }
   else if (t.id === 'tdemo') { const s = one(db, 'SELECT name,phone FROM teachers WHERE id=?', [t.value]); $('#t-name').value = s?.name || ''; $('#t-tel').value = s?.phone || ''; }

@@ -136,4 +136,4 @@ erDiagram
 
 ## 介面設計
 
-版面和元件參考 [Awesome DESIGN.md](https://github.com/VoltAgent/awesome-design-md) 收錄的 Airtable 風格分析：左側分組選單、白底細格線、科目用淡色標籤、不用陰影。主色改成淡天空藍，沒有使用 Airtable 的商標、圖片或文字。顏色都定義在 `style.css` 開頭的 `:root` 和「科目標籤」。
+版面像補習班的紙本點名簿。表格線、欄位名稱是「印刷」的藍色和黑體；標題、人名和數字是「填上去」的楷體（[霞鶩文楷 TC](https://github.com/lxgw/LxgwWenkaiTC)）。目前的頁面、出缺席和頁碼用筆圈起來，科目用不同顏色的筆寫。沒有圓角、陰影和色塊標籤。顏色定義在 `style.css` 開頭的 `:root`。
