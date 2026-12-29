@@ -45,6 +45,8 @@ p{margin:8px 0}
 .sum a b{font-size:23px;line-height:1.3}
 h2+.sum{margin-top:12px}
 
+.new-id{font-size:22px!important;user-select:all}
+#login-error{margin:0}#login-error:empty{display:none}
 /* 科目：用不同顏色的筆寫，不加底色 */
 .sub{font-size:16px;white-space:nowrap}
 .s0{--t:#a8431c}.s1{--t:#17649b}.s2{--t:#7d5f00}.s3{--t:#1f6e47}.s4{--t:#a02f63}.s5{--t:#5b479f}

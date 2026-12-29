@@ -258,7 +258,7 @@ const views = {
   // ---- 學員端 ----
   portal() {
     const s = ui.sid && one(db, 'SELECT s.*, b.* FROM students s JOIN balances b ON b.student_id=s.id WHERE s.id=?', [ui.sid]);
-    if (!s) return `<form id="login" class="login"><h2>學員登入</h2><label>學號<input name="sid" id="l-id" required autocomplete="off"></label><label>出生日期<input name="birthday" id="l-birthday" type="date" required></label><button class="main">登入</button>
+    if (!s) return `<form id="login" class="login"><h2>學員登入</h2><label>學號<input name="sid" id="l-id" required autocomplete="off"></label><label>出生日期<input name="birthday" id="l-birthday" type="date" required></label><p id="login-error" class="red" role="alert"></p><button class="main">登入</button>
       <label class="mute">展示用，選一位學員自動填入<select id="demo">${options([['', '請選擇'], ...q("SELECT id,name FROM students WHERE status='在學' ORDER BY name").map(x => [x.id, `${x.name} ${x.id}`])])}</select></label></form>`;
     const rs = q(`${REQUESTS} WHERE r.student_id=? ORDER BY r.id DESC`, [s.id]), t = today();
     const ls = q(`SELECT l.*, t.name teacher, sb.name subject, me.status FROM lesson_students me JOIN lessons l ON l.id=me.lesson_id JOIN teachers t ON t.id=l.teacher_id JOIN subjects sb ON sb.id=me.subject_id WHERE me.student_id=? ORDER BY l.date, l.start_time`, [s.id]);
@@ -387,7 +387,7 @@ function editStudent(id, draft) { // draft：從 PDF 讀到、還需要人工核
         if (f.get('status') !== '在學') gone = unseat(db, "student_id=? AND status='已排'", [id]);
       } else made = addStudent(db, data, { plan: plan(f.get('plan')), subjectIds: f.getAll('subject').map(Number), slots: f.getAll('slot').join('、') });
       db.run('UPDATE students SET status=? WHERE id=?', [f.get('status'), made]);
-    }) && (toast(id ? gone ? `已儲存，並取消 ${gone} 堂還沒上的課` : '已儲存' : `已新增，學號是 ${made}`), !(draft && nextDraft(draft)));
+    }) && (toast(id ? gone ? `已儲存，並取消 ${gone} 堂還沒上的課` : '已儲存' : `已新增，學號是 ${made}`), !(draft && nextDraft(draft)) && (id || newStudent(made)));
   }, '儲存', id ? `<button type="button" class="warn" data-act="del-student" data-id="${esc(id)}">刪除學生</button>` : '');
 }
 function editTeacher(id) {
@@ -406,6 +406,11 @@ function editTeacher(id) {
       for (const s of want) db.run('INSERT INTO teacher_subjects VALUES (?,?)', [id, s]);
     });
   });
+}
+function newStudent(id) { // 學號留在畫面上，抄好再關；回傳 false 讓視窗不要關
+  const s = one(db, 'SELECT name, birthday FROM students WHERE id=?', [id]);
+  dialog('已新增學員', table(['姓名', '學號', '出生日期'], [[`<b>${esc(s.name)}</b>`, `<b class="new-id">${esc(id)}</b>`, s.birthday]]) + '<p>學員用學號和出生日期登入。資料只存在這個瀏覽器，換電腦或換網址登入前，要先到「資料庫」下載資料庫檔，再到那邊還原。</p>', null, '', `<button type="button" class="main" data-act="as-student" data-id="${esc(id)}">用這個學號登入學員端</button>`);
+  return false;
 }
 function editSubject(id) {
   const s = id ? one(db, 'SELECT * FROM subjects WHERE id=?', [id]) : {};
@@ -749,6 +754,7 @@ const acts = {
   unseat: v => { const [l, s] = v.split('|'); if (commit('已移出，堂數已退回', () => unseat(db, 'lesson_id=? AND student_id=?', [l, s]))) one(db, 'SELECT 1 FROM lessons WHERE id=?', [l]) ? editLesson(l) : $('#dlg').close(); },
   'drop-request': id => commit('已取消選科', () => db.run("UPDATE requests SET status='已取消' WHERE id=?", [id])),
   'all-present': () => commit('已全部標為出席', () => db.run("UPDATE lesson_students SET status='出席' WHERE status='已排' AND lesson_id IN (SELECT id FROM lessons WHERE date=?)", [ui.date])),
+  'as-student': id => { ui.sid = id; try { sessionStorage.setItem('sid', id); } catch {} $('#dlg').close(); location.hash = 'portal'; },
   logout: () => { ui.sid = null; try { sessionStorage.removeItem('sid'); } catch {} render(); },
   sql: () => {
     ui.sql = $('#sql').value; db.run('PRAGMA query_only=ON');
@@ -800,8 +806,9 @@ document.addEventListener('submit', e => {
   }
   if (e.target.id !== 'login') return;
   e.preventDefault();
-  const f = new FormData(e.target), s = one(db, 'SELECT id FROM students WHERE id=? AND birthday=?', [f.get('sid').trim().toUpperCase(), f.get('birthday')]);
-  if (!s) return toast('學號或出生日期不正確');
+  const f = new FormData(e.target), id = f.get('sid').normalize('NFKC').replace(/\s/g, '').toUpperCase(), s = one(db, 'SELECT id, birthday FROM students WHERE id=?', [id]);
+  const fail = s ? s.birthday !== f.get('birthday') && '出生日期和報名資料不一樣，請再確認年、月、日。' : `這個瀏覽器裡沒有學號 ${id}。請先確認學號沒有打錯。學員資料只存在新增時用的那個瀏覽器和網址，換電腦、換瀏覽器或換網址都要先由管理端到「資料庫」下載資料庫檔，再到這裡還原。`;
+  if (fail) { $('#login-error').textContent = fail; return; }
   ui.sid = s.id; try { sessionStorage.setItem('sid', s.id); } catch {} render();
 });
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
